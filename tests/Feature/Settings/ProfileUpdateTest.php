@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Settings;
 
+use App\Actions\Auth\SendOtpAction;
 use App\Livewire\Auth\LoginWizard;
 use App\Models\User;
 use App\Notifications\EmailVerificationCode;
@@ -101,17 +102,20 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account(): void
+    public function test_user_can_delete_their_account_with_the_emailed_code(): void
     {
+        Notification::fake();
+
         $user = User::factory()->create();
 
         $this->actingAs($user);
 
-        $response = Livewire::test('pages::settings.delete-user-modal')
-            ->set('password', 'password')
-            ->call('deleteUser');
+        $component = Livewire::test('pages::settings.delete-user-modal')
+            ->call('sendCode')
+            ->assertSet('codeSent', true);
 
-        $response
+        $component->set('code', (string) $this->lastDeleteCode())
+            ->call('deleteUser')
             ->assertHasNoErrors()
             ->assertRedirect('/');
 
@@ -119,18 +123,68 @@ class ProfileUpdateTest extends TestCase
         $this->assertFalse(auth()->check());
     }
 
-    public function test_correct_password_must_be_provided_to_delete_account(): void
+    public function test_wrong_code_does_not_delete_the_account(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        $component = Livewire::test('pages::settings.delete-user-modal')->call('sendCode');
+
+        $code = $this->lastDeleteCode();
+
+        $component->set('code', $code === 999999 ? '100000' : (string) ($code + 1))
+            ->call('deleteUser')
+            ->assertHasErrors('code');
+
+        $this->assertNotNull($user->fresh());
+    }
+
+    public function test_delete_before_sending_a_code_does_nothing(): void
     {
         $user = User::factory()->create();
 
         $this->actingAs($user);
 
-        $response = Livewire::test('pages::settings.delete-user-modal')
-            ->set('password', 'wrong-password')
+        Livewire::test('pages::settings.delete-user-modal')
+            ->set('code', '123456')
             ->call('deleteUser');
 
-        $response->assertHasErrors(['password']);
+        $this->assertNotNull($user->fresh());
+        $this->assertTrue(auth()->check());
+    }
+
+    public function test_a_login_code_cannot_delete_the_account(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        app(SendOtpAction::class)('auth', $user->email);
+        $loginCode = $this->lastDeleteCode();
+
+        Livewire::test('pages::settings.delete-user-modal')
+            ->call('sendCode')
+            ->set('code', (string) $loginCode)
+            ->call('deleteUser');
 
         $this->assertNotNull($user->fresh());
+    }
+
+    private function lastDeleteCode(): int
+    {
+        $code = null;
+
+        Notification::assertSentOnDemand(EmailVerificationCode::class, function (EmailVerificationCode $notification) use (&$code) {
+            $code = $notification->code;
+
+            return true;
+        });
+
+        return $code;
     }
 }

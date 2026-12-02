@@ -1,23 +1,63 @@
 <?php
 
-use App\Concerns\PasswordValidationRules;
+use App\Actions\Auth\SendOtpAction;
+use App\Actions\Auth\VerifyOtpAction;
+use App\Enums\OtpResult;
 use App\Livewire\Actions\Logout;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 new class extends Component {
-    use PasswordValidationRules;
+    #[Locked]
+    public bool $codeSent = false;
 
-    public string $password = '';
+    public string $code = '';
 
     /**
-     * Delete the currently authenticated user.
+     * Email a code the user must enter to delete their account.
      */
-    public function deleteUser(Logout $logout): void
+    public function sendCode(SendOtpAction $sendOtp): void
     {
-        $this->validate([
-            'password' => $this->currentPasswordRules(),
-        ]);
+        $this->resetErrorBag();
+        $this->code = '';
+
+        try {
+            $sendOtp('delete-account', Auth::user()->email, request()->ip());
+        } catch (ThrottleRequestsException) {
+            $this->addError('code', __('Too many codes requested. Please try again in an hour.'));
+
+            return;
+        }
+
+        $this->codeSent = true;
+    }
+
+    /**
+     * Delete the currently authenticated user once the emailed code is confirmed.
+     */
+    public function deleteUser(VerifyOtpAction $verifyOtp, Logout $logout): void
+    {
+        if (! $this->codeSent) {
+            return;
+        }
+
+        $result = $verifyOtp('delete-account', Auth::user()->email, $this->code);
+
+        if ($result !== OtpResult::Verified) {
+            $this->addError('code', match ($result) {
+                OtpResult::RateLimited => __('Too many attempts. Please wait 5 minutes and request a new code.'),
+                OtpResult::Expired => __('Your verification code has expired. Please request a new one.'),
+                default => __('The verification code is incorrect.'),
+            });
+
+            if ($result === OtpResult::Expired) {
+                $this->codeSent = false;
+            }
+
+            return;
+        }
 
         tap(Auth::user(), $logout(...))->delete();
 
@@ -31,20 +71,35 @@ new class extends Component {
             <flux:heading size="lg">{{ __('Are you sure you want to delete your account?') }}</flux:heading>
 
             <flux:subheading>
-                {{ __('Once your account is deleted, all of its resources and data will be permanently deleted. Please enter your password to confirm you would like to permanently delete your account.') }}
+                {{ __('Once your account is deleted, all of its resources and data will be permanently deleted. We\'ll email you a code to confirm you would like to permanently delete your account.') }}
             </flux:subheading>
         </div>
 
-        <flux:input wire:model="password" :label="__('Password')" type="password" viewable />
+        @if ($codeSent)
+            <div class="flex flex-col items-center gap-2">
+                <flux:text>{{ __('We sent a 6-digit code to :email', ['email' => auth()->user()->email]) }}</flux:text>
+                <flux:otp wire:model="code" length="6" :label="__('Verification code')" label:sr-only />
+            </div>
+        @endif
+
+        @error('code')
+            <flux:text class="text-center text-sm text-red-600 dark:text-red-400">{{ $message }}</flux:text>
+        @enderror
 
         <div class="flex justify-end space-x-2 rtl:space-x-reverse">
             <flux:modal.close>
                 <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
             </flux:modal.close>
 
-            <flux:button variant="danger" type="submit" data-test="confirm-delete-user-button">
-                {{ __('Delete account') }}
-            </flux:button>
+            @if ($codeSent)
+                <flux:button variant="danger" type="submit" data-test="confirm-delete-user-button">
+                    {{ __('Delete account') }}
+                </flux:button>
+            @else
+                <flux:button variant="danger" type="button" wire:click="sendCode" data-test="send-delete-code-button">
+                    {{ __('Email me a code') }}
+                </flux:button>
+            @endif
         </div>
     </form>
 </flux:modal>
