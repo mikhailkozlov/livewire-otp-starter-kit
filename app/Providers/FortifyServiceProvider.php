@@ -78,6 +78,7 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureActions(): void
     {
         Fortify::authenticateUsing(fn (Request $request) => null);
+        Fortify::confirmPasswordsUsing(fn ($user, ?string $password = null) => false);
     }
 
     /**

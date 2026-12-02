@@ -199,6 +199,7 @@ return Chisel::script(__DIR__)
 
             $c->files(
                 $paths['confirm_password'],
+                'resources/views/components/auth/confirm-with-code.blade.php',
                 'tests/Feature/Auth/PasswordConfirmationTest.php',
             )->delete();
         },
