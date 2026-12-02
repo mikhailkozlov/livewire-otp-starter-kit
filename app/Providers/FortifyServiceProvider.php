@@ -2,20 +2,10 @@
 
 namespace App\Providers;
 
-/* @chisel-registration */
-use App\Actions\Fortify\CreateNewUser;
-/* @end-chisel-registration */
-use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Responses\LoginResponse;
 /* @chisel-passkeys */
 use App\Http\Responses\PasskeyLoginResponse;
 /* @end-chisel-passkeys */
-/* @chisel-registration */
-use App\Http\Responses\RegisterResponse;
-/* @end-chisel-registration */
-/* @chisel-2fa */
-use App\Http\Responses\TwoFactorLoginResponse;
-/* @end-chisel-2fa */
 /* @chisel-email-verification */
 use App\Http\Responses\VerifyEmailResponse;
 /* @end-chisel-email-verification */
@@ -29,12 +19,6 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
-/* @chisel-registration */
-use Laravel\Fortify\Contracts\RegisterResponse as RegisterResponseContract;
-/* @end-chisel-registration */
-/* @chisel-2fa */
-use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
-/* @end-chisel-2fa */
 /* @chisel-email-verification */
 use Laravel\Fortify\Contracts\VerifyEmailResponse as VerifyEmailResponseContract;
 /* @end-chisel-email-verification */
@@ -58,12 +42,6 @@ class FortifyServiceProvider extends ServiceProvider
         /* @chisel-passkeys */
         $this->app->singleton(PasskeyLoginResponseContract::class, PasskeyLoginResponse::class);
         /* @end-chisel-passkeys */
-        /* @chisel-registration */
-        $this->app->singleton(RegisterResponseContract::class, RegisterResponse::class);
-        /* @end-chisel-registration */
-        /* @chisel-2fa */
-        $this->app->singleton(TwoFactorLoginResponseContract::class, TwoFactorLoginResponse::class);
-        /* @end-chisel-2fa */
         /* @chisel-email-verification */
         $this->app->singleton(VerifyEmailResponseContract::class, VerifyEmailResponse::class);
         /* @end-chisel-email-verification */
@@ -100,10 +78,6 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureActions(): void
     {
         Fortify::authenticateUsing(fn (Request $request) => null);
-        Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
-        /* @chisel-registration */
-        Fortify::createUsersUsing(CreateNewUser::class);
-        /* @end-chisel-registration */
     }
 
     /**
@@ -117,19 +91,9 @@ class FortifyServiceProvider extends ServiceProvider
         /* @chisel-email-verification */
         Fortify::verifyEmailView(fn () => view('pages::auth.verify-email'));
         /* @end-chisel-email-verification */
-        /* @chisel-2fa */
-        Fortify::twoFactorChallengeView(fn () => view('pages::auth.two-factor-challenge'));
-        /* @end-chisel-2fa */
         /* @chisel-password-confirmation */
         Fortify::confirmPasswordView(fn () => view('pages::auth.confirm-password'));
         /* @end-chisel-password-confirmation */
-        /* @chisel-registration */
-        Fortify::registerView(fn (Request $request) => view('pages::auth.register', [
-            'teamInvitation' => $this->teamInvitation($request),
-        ]));
-        /* @end-chisel-registration */
-        Fortify::resetPasswordView(fn () => view('pages::auth.reset-password'));
-        Fortify::requestPasswordResetLinkView(fn () => view('pages::auth.forgot-password'));
     }
 
     /**
@@ -137,11 +101,6 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        /* @chisel-2fa */
-        RateLimiter::for('two-factor', function (Request $request) {
-            return Limit::perMinute(5)->by($request->session()->get('login.id'));
-        });
-        /* @end-chisel-2fa */
 
         RateLimiter::for('login', function (Request $request) {
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
