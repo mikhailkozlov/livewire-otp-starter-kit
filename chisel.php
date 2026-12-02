@@ -71,6 +71,7 @@ function chiselRemoveNpmPackages(Chisel $c, string ...$packages): void
  *     welcome: string,
  *     login: string,
  *     confirm_password: string,
+ *     confirm_with_code: string,
  *     verify_email: string,
  *     profile_files: list<string>,
  *     security_files: list<string>,
@@ -199,7 +200,7 @@ return Chisel::script(__DIR__)
 
             $c->files(
                 $paths['confirm_password'],
-                'resources/views/components/auth/confirm-with-code.blade.php',
+                $paths['confirm_with_code'],
                 'tests/Feature/Auth/PasswordConfirmationTest.php',
             )->delete();
         },

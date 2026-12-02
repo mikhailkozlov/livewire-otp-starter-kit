@@ -22,27 +22,7 @@ class ProfileUpdateTest extends TestCase
         $this->get(route('profile.edit'))->assertOk();
     }
 
-    public function test_profile_information_can_be_updated(): void
-    {
-        $user = User::factory()->create();
-
-        $this->actingAs($user);
-
-        $response = Livewire::test('pages::settings.profile')
-            ->set('name', 'Test User')
-            ->set('email', 'test@example.com')
-            ->call('updateProfileInformation');
-
-        $response->assertHasNoErrors();
-
-        $user->refresh();
-
-        $this->assertEquals('Test User', $user->name);
-        $this->assertEquals('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
-    }
-
-    public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in(): void
+    public function test_name_can_be_updated(): void
     {
         $user = User::factory()->create();
 
@@ -50,25 +30,126 @@ class ProfileUpdateTest extends TestCase
 
         Livewire::test('pages::settings.profile')
             ->set('name', 'Test User')
+            ->call('updateProfileInformation')
+            ->assertHasNoErrors();
+
+        $this->assertEquals('Test User', $user->refresh()->name);
+    }
+
+    public function test_changing_email_requires_a_code_sent_to_the_new_address(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create(['email' => 'old@example.com']);
+
+        $this->actingAs($user);
+
+        $component = Livewire::test('pages::settings.profile')
+            ->set('email', 'new@example.com')
+            ->call('updateProfileInformation')
+            ->assertHasNoErrors()
+            ->assertSet('pendingEmail', 'new@example.com');
+
+        $this->assertEquals('old@example.com', $user->refresh()->email);
+
+        Notification::assertSentOnDemand(
+            EmailVerificationCode::class,
+            fn ($notification, $channels, $notifiable) => $notifiable->routes['mail'] === 'new@example.com',
+        );
+
+        $component->set('emailCode', (string) $this->lastDeleteCode())
+            ->call('confirmEmailChange')
+            ->assertHasNoErrors()
+            ->assertSet('pendingEmail', '');
+
+        $user->refresh();
+
+        $this->assertEquals('new@example.com', $user->email);
+        $this->assertNotNull($user->email_verified_at);
+    }
+
+    public function test_wrong_code_does_not_change_email(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create(['email' => 'old@example.com']);
+
+        $this->actingAs($user);
+
+        $component = Livewire::test('pages::settings.profile')
+            ->set('email', 'new@example.com')
+            ->call('updateProfileInformation');
+
+        $code = $this->lastDeleteCode();
+
+        $component->set('emailCode', $code === 999999 ? '100000' : (string) ($code + 1))
+            ->call('confirmEmailChange')
+            ->assertHasErrors('emailCode');
+
+        $this->assertEquals('old@example.com', $user->refresh()->email);
+    }
+
+    public function test_an_email_nobody_proved_cannot_be_claimed_by_another_account(): void
+    {
+        Notification::fake();
+
+        $attacker = User::factory()->create(['email' => 'attacker@example.com']);
+
+        $this->actingAs($attacker);
+
+        Livewire::test('pages::settings.profile')
+            ->set('email', 'victim@example.com')
+            ->call('updateProfileInformation');
+
+        $this->assertFalse(User::where('email', 'victim@example.com')->exists());
+    }
+
+    public function test_email_taken_while_the_code_was_pending_is_not_saved(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create(['email' => 'old@example.com']);
+
+        $this->actingAs($user);
+
+        $component = Livewire::test('pages::settings.profile')
+            ->set('email', 'new@example.com')
+            ->call('updateProfileInformation');
+
+        User::factory()->create(['email' => 'new@example.com']);
+
+        $component->set('emailCode', (string) $this->lastDeleteCode())
+            ->call('confirmEmailChange')
+            ->assertHasErrors('email');
+
+        $this->assertEquals('old@example.com', $user->refresh()->email);
+    }
+
+    public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create();
+
+        $this->actingAs($user);
+
+        $component = Livewire::test('pages::settings.profile')
             ->set('email', 'Test@Example.com')
             ->call('updateProfileInformation')
             ->assertHasNoErrors();
+
+        $component->set('emailCode', (string) $this->lastDeleteCode())
+            ->call('confirmEmailChange');
 
         $this->assertEquals('test@example.com', $user->refresh()->email);
 
         $this->post(route('logout'));
 
-        Notification::fake();
-
         $component = Livewire::test(LoginWizard::class)
             ->set('email', 'Test@Example.com')
             ->call('submitEmail');
 
-        Notification::assertSentOnDemand(EmailVerificationCode::class, function (EmailVerificationCode $notification) use ($component) {
-            $component->set('code', (string) $notification->code)->call('verifyCode');
-
-            return true;
-        });
+        $component->set('code', (string) $this->lastDeleteCode())->call('verifyCode');
 
         $this->assertAuthenticatedAs($user);
     }

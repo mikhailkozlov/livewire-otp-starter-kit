@@ -1,14 +1,20 @@
 <?php
 
+use App\Actions\Auth\SendOtpAction;
+use App\Actions\Auth\VerifyOtpAction;
 use App\Concerns\ProfileValidationRules;
+use App\Enums\OtpResult;
+use App\Models\User;
 /* @chisel-email-verification */
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 /* @end-chisel-email-verification */
 use Flux\Flux;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
@@ -17,6 +23,14 @@ new #[Title('Profile settings')] class extends Component {
 
     public string $name = '';
     public string $email = '';
+
+    /**
+     * A new email waiting for its code. It is saved only once that code is entered.
+     */
+    #[Locked]
+    public string $pendingEmail = '';
+
+    public string $emailCode = '';
 
     /**
      * Mount the component.
@@ -29,8 +43,10 @@ new #[Title('Profile settings')] class extends Component {
 
     /**
      * Update the profile information for the currently authenticated user.
+     *
+     * A new email is not saved here: a code is sent to it first, so nobody can claim an address they don't own.
      */
-    public function updateProfileInformation(): void
+    public function updateProfileInformation(SendOtpAction $sendOtp): void
     {
         $user = Auth::user();
 
@@ -40,15 +56,75 @@ new #[Title('Profile settings')] class extends Component {
 
         $validated = $this->validate($this->profileRules($user->id));
 
-        $user->fill($validated);
+        $user->update(['name' => $validated['name']]);
 
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
+        if ($validated['email'] !== $user->email) {
+            try {
+                $sendOtp('change-email', $validated['email'], request()->ip());
+            } catch (ThrottleRequestsException) {
+                $this->addError('email', __('Too many codes requested. Please try again in an hour.'));
+
+                return;
+            }
+
+            $this->pendingEmail = $validated['email'];
+            $this->emailCode = '';
+
+            return;
         }
 
-        $user->save();
-
         Flux::toast(variant: 'success', text: __('Profile updated.'));
+    }
+
+    /**
+     * Save the pending email once the code sent to it is confirmed.
+     */
+    public function confirmEmailChange(VerifyOtpAction $verifyOtp): void
+    {
+        if ($this->pendingEmail === '') {
+            return;
+        }
+
+        $result = $verifyOtp('change-email', $this->pendingEmail, $this->emailCode);
+
+        if ($result !== OtpResult::Verified) {
+            $this->addError('emailCode', match ($result) {
+                OtpResult::RateLimited => __('Too many attempts. Please wait 5 minutes and request a new code.'),
+                OtpResult::Expired => __('Your verification code has expired. Please request a new one.'),
+                default => __('The verification code is incorrect.'),
+            });
+
+            return;
+        }
+
+        if (User::where('email', $this->pendingEmail)->whereKeyNot(Auth::id())->exists()) {
+            $this->addError('email', __('The email has already been taken.'));
+            $this->cancelEmailChange();
+
+            return;
+        }
+
+        Auth::user()->forceFill([
+            'email' => $this->pendingEmail,
+            'email_verified_at' => now(),
+        ])->save();
+
+        $this->email = $this->pendingEmail;
+        $this->pendingEmail = '';
+        $this->emailCode = '';
+
+        Flux::toast(variant: 'success', text: __('Email updated.'));
+    }
+
+    /**
+     * Drop the pending email change.
+     */
+    public function cancelEmailChange(): void
+    {
+        $this->pendingEmail = '';
+        $this->emailCode = '';
+        $this->email = Auth::user()->email;
+        $this->resetErrorBag(['emailCode']);
     }
 
     /* @chisel-email-verification */
@@ -96,6 +172,20 @@ new #[Title('Profile settings')] class extends Component {
 
             <div>
                 <flux:input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
+
+                @if ($pendingEmail !== '')
+                    <div class="mt-4 space-y-3">
+                        <flux:text>{{ __('Enter the 6-digit code we sent to :email to change your email.', ['email' => $pendingEmail]) }}</flux:text>
+                        <div class="flex items-center gap-4">
+                            <flux:otp wire:model="emailCode" length="6" :label="__('Verification code')" label:sr-only />
+                            <flux:button type="button" wire:click="confirmEmailChange" data-test="confirm-email-change-button">{{ __('Confirm') }}</flux:button>
+                            <flux:link as="button" type="button" wire:click="cancelEmailChange" class="text-sm">{{ __('Cancel') }}</flux:link>
+                        </div>
+                        @error('emailCode')
+                            <flux:text class="text-sm text-red-600 dark:text-red-400">{{ $message }}</flux:text>
+                        @enderror
+                    </div>
+                @endif
 
                 {{-- @chisel-email-verification --}}
                 @if ($this->hasUnverifiedEmail)
