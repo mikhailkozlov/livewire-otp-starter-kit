@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Settings;
 
+use App\Livewire\Auth\LoginWizard;
 use App\Models\User;
+use App\Notifications\EmailVerificationCode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -54,10 +57,17 @@ class ProfileUpdateTest extends TestCase
 
         $this->post(route('logout'));
 
-        $this->post(route('login.store'), [
-            'email' => 'Test@Example.com',
-            'password' => 'password',
-        ]);
+        Notification::fake();
+
+        $component = Livewire::test(LoginWizard::class)
+            ->set('email', 'Test@Example.com')
+            ->call('submitEmail');
+
+        Notification::assertSentOnDemand(EmailVerificationCode::class, function (EmailVerificationCode $notification) use ($component) {
+            $component->set('code', (string) $notification->code)->call('verifyCode');
+
+            return true;
+        });
 
         $this->assertAuthenticatedAs($user);
     }

@@ -99,6 +99,7 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureActions(): void
     {
+        Fortify::authenticateUsing(fn (Request $request) => null);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         /* @chisel-registration */
         Fortify::createUsersUsing(CreateNewUser::class);

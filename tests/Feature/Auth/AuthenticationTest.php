@@ -5,7 +5,6 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
-use Laravel\Fortify\Features;
 /* @chisel-passkeys */
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
 /* @end-chisel-passkeys */
@@ -22,7 +21,7 @@ class AuthenticationTest extends TestCase
         $response->assertOk();
     }
 
-    public function test_users_can_authenticate_using_the_login_screen(): void
+    public function test_password_login_never_authenticates(): void
     {
         $user = User::factory()->create();
 
@@ -31,11 +30,16 @@ class AuthenticationTest extends TestCase
             'password' => 'password',
         ]);
 
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect(route('dashboard', absolute: false));
+        $response->assertSessionHasErrors('email');
 
-        $this->assertAuthenticated();
+        $this->assertGuest();
+    }
+
+    public function test_authenticated_users_visiting_login_are_redirected(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get(route('login'))->assertRedirect();
     }
 
     /* @chisel-passkeys */
@@ -71,30 +75,6 @@ class AuthenticationTest extends TestCase
 
         $this->assertGuest();
     }
-
-    /* @chisel-2fa */
-    public function test_users_with_two_factor_enabled_are_redirected_to_two_factor_challenge(): void
-    {
-        if (! Features::canManageTwoFactorAuthentication()) {
-            $this->markTestSkipped('Two-factor authentication is not enabled.');
-        }
-
-        Features::twoFactorAuthentication([
-            'confirm' => true,
-            'confirmPassword' => true,
-        ]);
-
-        $user = User::factory()->withTwoFactor()->create();
-
-        $response = $this->post(route('login.store'), [
-            'email' => $user->email,
-            'password' => 'password',
-        ]);
-
-        $response->assertRedirect(route('two-factor.login'));
-        $this->assertGuest();
-    }
-    /* @end-chisel-2fa */
 
     public function test_users_can_logout(): void
     {
