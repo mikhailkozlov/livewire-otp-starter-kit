@@ -43,7 +43,7 @@ There is no `/register`, password reset or authenticator-app 2FA. A "Sign up" li
 | Codes sent per IP | 10 per hour (see proxies below) |
 | Wrong guesses per email | 5 per 5 minutes |
 
-Codes are stored as SHA-256 hashes in the cache, and keys are namespaced per purpose (`auth`, `confirm`, `delete-account`), so a code for one action can't be used for another.
+Codes are stored as SHA-256 hashes in the cache, and keys are namespaced per purpose (`auth`, `confirm`, `delete-account`, `change-email`), so a code for one action can't be used for another.
 
 ## Requirements
 
