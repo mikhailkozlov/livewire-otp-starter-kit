@@ -6,6 +6,7 @@ use App\Actions\Auth\LoginUserAction;
 use App\Actions\Auth\RegisterUserAction;
 use App\Actions\Auth\SendOtpAction;
 use App\Actions\Auth\VerifyOtpAction;
+use App\Concerns\ProfileValidationRules;
 use App\Enums\OtpResult;
 use App\Http\Responses\Concerns\RedirectsToCurrentTeam;
 use App\Models\User;
@@ -18,7 +19,7 @@ use Livewire\Component;
 
 class LoginWizard extends Component
 {
-    use RedirectsToCurrentTeam;
+    use ProfileValidationRules, RedirectsToCurrentTeam;
 
     /**
      * The current step: 1 (email), 2 (code) or 3 (name, new users only).
@@ -146,7 +147,7 @@ class LoginWizard extends Component
             return;
         }
 
-        $validated = $this->validate(['name' => ['required', 'string', 'max:255']]);
+        $validated = $this->validate(['name' => $this->nameRules()]);
 
         $user = User::where('email', $this->verifiedEmail)->first()
             ?? $registerUser(name: $validated['name'], email: $this->verifiedEmail);

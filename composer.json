@@ -1,11 +1,15 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/livewire-starter-kit",
+    "name": "mikhailkozlov/livewire-otp-starter-kit",
     "type": "project",
-    "description": "The official Laravel starter kit for Livewire.",
+    "description": "A Laravel + Livewire starter kit with passwordless sign-in: emailed one-time codes and passkeys.",
     "keywords": [
         "laravel",
-        "framework"
+        "livewire",
+        "starter-kit",
+        "passwordless",
+        "otp",
+        "passkeys"
     ],
     "license": "MIT",
     "require": {
